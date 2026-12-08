@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials/
+
+# Logs and temporary files
+logs/
+*.log
+*.tmp
+
+# Model checkpoints
+checkpoints/
+checkpoints_40x15/
+*.pt
+*.pth
+*.ckpt
+
+# Backups
+*.bak
+*.backup
+*.bak_*
+*.pre_*
+
+# Archives
+*.zip
+
+# Datasets and generated outputs
+datasets/
+data/
+outputs/
+results/
+*.csv
+*.parquet
+
+# IDE
+.vscode/
+.idea/

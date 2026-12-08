@@ -1,0 +1,32 @@
+{
+  "policy_version": "1.0",
+  "categories": {
+    "ROUTINE_TELEMETRY": {
+      "priority": 3,
+      "deadline_ms": 5000,
+      "min_reliability": 0.99,
+      "retry_budget": 2,
+      "acknowledgement_required": true,
+      "expiry_ms": 10000,
+      "application_type": "ENVIRONMENTAL_MONITORING"
+    },
+    "TIME_SENSITIVE_MONITORING": {
+      "priority": 2,
+      "deadline_ms": 1000,
+      "min_reliability": 0.999,
+      "retry_budget": 1,
+      "acknowledgement_required": true,
+      "expiry_ms": 2000,
+      "application_type": "TIME_SENSITIVE_MONITORING"
+    },
+    "CRITICAL_ALARM": {
+      "priority": 1,
+      "deadline_ms": 1000,
+      "min_reliability": 0.9999,
+      "retry_budget": 2,
+      "acknowledgement_required": true,
+      "expiry_ms": 2000,
+      "application_type": "ALARM"
+    }
+  }
+}
