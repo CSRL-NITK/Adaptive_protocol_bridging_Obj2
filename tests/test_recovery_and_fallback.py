@@ -266,7 +266,7 @@ class TestRecoveryAndFallback(unittest.TestCase):
             use_real_sleep_on_wait=False,
         )
         obs, info = env.reset(seed=1)
-        self.assertEqual(len(obs), 40)
+        self.assertEqual(len(obs), 33)
 
         # Step 1: Dispatch MQTT_PATH1 (action 1) -> returns broker/uncertain ACK
         _, r1, term1, _, info1 = env.step(1)
@@ -379,7 +379,7 @@ class TestRecoveryAndFallback(unittest.TestCase):
         ctrl.reset_episode()
         mask_init = [1] * 10 + [0, 0, 0, 0, 0]
         chosen = ctrl.select_action(
-            obs=[0.0] * 40,
+            obs=[0.0] * 33,
             action_mask=mask_init,
             env_state={
                 "network_state": {"path1_rtt_ms": 20.0, "path2_rtt_ms": 5.0},
@@ -390,9 +390,9 @@ class TestRecoveryAndFallback(unittest.TestCase):
 
         # Delayed/broker receipt triggers WAIT_FOR_RECEIPT once, then REROUTE_TO_PATH2 next step
         mask_rec = [1] * 15
-        act_wait = ctrl.select_action([0.0] * 40, mask_rec, attempt_count=1, last_path_id="PATH1", receipt_status="delayed_or_broker")
+        act_wait = ctrl.select_action([0.0] * 33, mask_rec, attempt_count=1, last_path_id="PATH1", receipt_status="delayed_or_broker")
         self.assertEqual(act_wait, RECOVERY_WAIT_ACTION)
-        act_reroute = ctrl.select_action([0.0] * 40, mask_rec, attempt_count=1, last_path_id="PATH1", receipt_status="delayed_or_broker")
+        act_reroute = ctrl.select_action([0.0] * 33, mask_rec, attempt_count=1, last_path_id="PATH1", receipt_status="delayed_or_broker")
         self.assertEqual(act_reroute, RECOVERY_REROUTE_PATH2_ACTION)
 
     def test_7_ablation_switches_rq2_rq3_and_sdn_disable(self):
@@ -413,8 +413,8 @@ class TestRecoveryAndFallback(unittest.TestCase):
         )
         env_rq2.reset()
         obs_after, _, _, _, _ = env_rq2.step(1)
-        self.assertEqual(len(obs_after), 40)
-        self.assertEqual(obs_after[31:40], [0.0] * 9)
+        self.assertEqual(len(obs_after), 33)
+        self.assertEqual(obs_after[24:33], [0.0] * 9)
 
         # RQ3 ablation: unmasked allows unsafe duplicate retry & sets duplicate_effect=True
         env_rq3 = Objective2DeliveryEnv(

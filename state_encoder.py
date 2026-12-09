@@ -1,17 +1,16 @@
 """
-State Encoder for Objective 2: DDQN 40-Feature Evidence-Aware Representation.
+State Encoder for Objective 2: DDQN 33-Feature Evidence-Aware Representation.
 Transforms structured dictionary observations from StateObserver + Omada SDN
 Controller into a normalized numerical vector in [0.0, 1.0].
 
 Feature groups:
-  0..21  : Message, QoS, gateway CPU/mem/protocols, base network & failure state
-  22..23 : Physical path TCP probe RTTs (path1_rtt_norm, path2_rtt_norm)
-  24..30 : Omada SDN control-plane state (connected, freshness, path load & loss, active path)
-  31..39 : Recovery receipt & uncertainty evidence (retry budget rem, elapsed since last attempt,
+  0..14  : Message, QoS, gateway CPU/mem/protocols, network health & remaining deadline
+  15..16 : Physical path TCP probe RTTs (path1_rtt_norm, path2_rtt_norm)
+  17..23 : Omada SDN control-plane state (connected, freshness, path load & loss, active path)
+  24..32 : Recovery receipt & uncertainty evidence (retry budget rem, elapsed since last attempt,
            receipt status flags, estimated processed probability, duplicate risk, last option, dedup)
 """
 
-import hashlib
 from typing import Any, Dict, List
 
 
@@ -31,34 +30,27 @@ class StateEncoder:
         "network_latency_norm",        # 11
         "packet_loss",                 # 12
         "network_failure",             # 13
-        "consecutive_failures_norm",   # 14
-        "attempt_count_norm",          # 15
-        "remaining_deadline_ratio",    # 16
-        "bandwidth_util_norm",         # 17
-        "domain_code",                 # 18
-        "source_protocol_code",        # 19
-        "historical_failure_rate",     # 20
-        "target_service_health",       # 21
-        "path1_rtt_norm",              # 22
-        "path2_rtt_norm",              # 23
-        # --- Phase 2b: Omada SDN Control & Telemetry Features (24..30) ---
-        "sdn_controller_connected",    # 24
-        "sdn_telemetry_fresh",         # 25
-        "path1_sdn_load_norm",         # 26
-        "path2_sdn_load_norm",         # 27
-        "path1_sdn_loss",              # 28
-        "path2_sdn_loss",              # 29
-        "active_sdn_path_code",        # 30
-        # --- Phase 2b: Recovery Receipt & Uncertainty Evidence Features (31..39) ---
-        "retry_budget_remaining_norm", # 31
-        "time_since_last_attempt_norm",# 32
-        "receipt_negative",            # 33
-        "receipt_broker_or_delayed",   # 34
-        "receipt_missing_uncertain",   # 35
-        "estimated_processed_prob",    # 36
-        "duplicate_risk_active",       # 37
-        "last_option_idx_norm",        # 38
-        "deduplication_supported",     # 39
+        "remaining_deadline_ratio",    # 14
+        "path1_rtt_norm",              # 15
+        "path2_rtt_norm",              # 16
+        # --- Phase 2b: Omada SDN Control & Telemetry Features (17..23) ---
+        "sdn_controller_connected",    # 17
+        "sdn_telemetry_fresh",         # 18
+        "path1_sdn_load_norm",         # 19
+        "path2_sdn_load_norm",         # 20
+        "path1_sdn_loss",              # 21
+        "path2_sdn_loss",              # 22
+        "active_sdn_path_code",        # 23
+        # --- Phase 2b: Recovery Receipt & Uncertainty Evidence Features (24..32) ---
+        "retry_budget_remaining_norm", # 24
+        "time_since_last_attempt_norm",# 25
+        "receipt_negative",            # 26
+        "receipt_broker_or_delayed",   # 27
+        "receipt_missing_uncertain",   # 28
+        "estimated_processed_prob",    # 29
+        "duplicate_risk_active",       # 30
+        "last_option_idx_norm",        # 31
+        "deduplication_supported",     # 32
     ]
 
     def __init__(
@@ -68,7 +60,7 @@ class StateEncoder:
     ):
         self.include_sdn_recovery_features = include_sdn_recovery_features
         self.disable_receipt_features = disable_receipt_features
-        self.num_features = len(self.FEATURE_NAMES) if include_sdn_recovery_features else 24
+        self.num_features = len(self.FEATURE_NAMES) if include_sdn_recovery_features else 17
 
     @staticmethod
     def _safe_float(value: Any, default: float) -> float:
@@ -161,73 +153,23 @@ class StateEncoder:
                 is_conn = bool(reachable)
         f13_net_fail = 0.0 if (True if is_conn is None else bool(is_conn)) else 1.0
 
-        # 14. Consecutive failures normalized (0 to 5)
-        consec = self._safe_float(fail.get("consecutive_failures"), 0.0)
-        f14_consec = min(1.0, max(0.0, consec / 5.0))
-
-        # 15. Current attempt count normalized (0 to 4)
-        attempts = self._safe_float(
-            deliv.get("attempt_count", msg.get("attempt_count", fail.get("attempt_count"))),
-            0.0,
-        )
-        f15_attempt = min(1.0, max(0.0, attempts / 4.0))
-
-        # 16. Remaining deadline ratio
+        # 14. Remaining deadline ratio
         rem_ms = max(0.0, deadline - elapsed_ms)
-        f16_rem_deadline = min(1.0, max(0.0, rem_ms / max(1.0, deadline)))
+        f14_rem_deadline = min(1.0, max(0.0, rem_ms / max(1.0, deadline)))
 
-        # 17. Derived required wire rate in kbps (or explicit throughput_kbps if given)
-        explicit_bw = qos.get("throughput_kbps")
-        if explicit_bw is not None:
-            bw_kbps = self._safe_float(explicit_bw, 0.0)
-        else:
-            # Derived dynamically from payload wire bytes over remaining deadline (kbps)
-            bw_kbps = (size_bytes * 8.0) / max(1.0, deadline)
-        f17_bw = min(1.0, max(0.0, bw_kbps / 50.0))
-
-        # 18. Domain code (deterministic MD5 hash mapped to [0, 1])
-        domain_str = str(msg.get("domain") or "default").lower()
-        hash_val = int(hashlib.md5(domain_str.encode()).hexdigest()[:4], 16)
-        f18_domain = (hash_val % 100) / 100.0
-
-        # 19. Source protocol code
-        proto_str = str(msg.get("source_protocol") or "").lower()
-        if "http" in proto_str:
-            f19_proto = 0.2
-        elif "mqtt" in proto_str:
-            f19_proto = 0.4
-        elif "amqp" in proto_str:
-            f19_proto = 0.6
-        elif "coap" in proto_str:
-            f19_proto = 0.8
-        else:
-            f19_proto = 1.0
-
-        # 20. Historical failure rate
-        raw_fail_rate = fail.get("failure_rate")
-        if raw_fail_rate is None and attempts > 0:
-            raw_fail_rate = min(1.0, consec / attempts)
-        f20_fail_rate = min(1.0, max(0.0, self._safe_float(raw_fail_rate, 0.0)))
-
-        # 21. Target composite service health
-        active_services = sum([f6_http, f7_mqtt, f8_amqp, f9_coap, f10_opcua])
-        f21_health = active_services / 5.0
-
-        # 22-23. Path 1 & Path 2 RTT normalized (unmeasured treated conservatively as 1.0 / 200ms)
+        # 15-16. Path 1 & Path 2 RTT normalized (unmeasured treated conservatively as 1.0 / 200ms)
         p1_raw = net.get("path1_rtt_ms", net.get("path1_tcp_latency_ms"))
         p2_raw = net.get("path2_rtt_ms", net.get("path2_tcp_latency_ms"))
         path1_rtt = self._safe_float(p1_raw, 200.0)
         path2_rtt = self._safe_float(p2_raw, 200.0)
-        f22_p1_rtt = min(1.0, max(0.0, path1_rtt / 200.0))
-        f23_p2_rtt = min(1.0, max(0.0, path2_rtt / 200.0))
+        f15_p1_rtt = min(1.0, max(0.0, path1_rtt / 200.0))
+        f16_p2_rtt = min(1.0, max(0.0, path2_rtt / 200.0))
 
         base_vec = [
             f0_size, f1_prio, f2_deadline, f3_rel, f4_cpu, f5_mem,
             f6_http, f7_mqtt, f8_amqp, f9_coap, f10_opcua,
-            f11_lat, f12_loss, f13_net_fail, f14_consec, f15_attempt,
-            f16_rem_deadline, f17_bw, f18_domain, f19_proto,
-            f20_fail_rate, f21_health,
-            f22_p1_rtt, f23_p2_rtt,
+            f11_lat, f12_loss, f13_net_fail, f14_rem_deadline,
+            f15_p1_rtt, f16_p2_rtt,
         ]
 
         if not self.include_sdn_recovery_features:
@@ -252,12 +194,9 @@ class StateEncoder:
 
         sdn_vec = [sdn_conn, sdn_fresh, p1_load, p2_load, p1_loss, p2_loss, active_code]
 
-        # --- Phase 2b: Receipt Evidence & Safety Uncertainty (31..39) ---
+        # --- Phase 2b: Receipt Evidence & Safety Uncertainty (24..32) ---
         if self.disable_receipt_features:
             # RQ2 ablation: zero out receipt-history & uncertainty features cleanly
-            base_vec[14] = 0.0
-            base_vec[15] = 0.0
-            base_vec[20] = 0.0
             receipt_vec = [0.0] * 9
         else:
             retry_budget = max(1.0, self._safe_float(qos.get("retry_budget", fail.get("retry_budget")), 2.0))

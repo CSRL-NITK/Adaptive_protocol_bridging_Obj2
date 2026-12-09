@@ -83,7 +83,7 @@ class TestDDQNEnv(unittest.TestCase):
         obs, info = self.env.reset(seed=42)
 
         self.assertIsInstance(obs, list)
-        self.assertEqual(len(obs), 40)
+        self.assertEqual(len(obs), 33)
         for val in obs:
             self.assertGreaterEqual(val, 0.0)
             self.assertLessEqual(val, 1.0)
@@ -100,7 +100,7 @@ class TestDDQNEnv(unittest.TestCase):
         obs, info = self.env.reset()
         next_obs, reward, terminated, truncated, step_info = self.env.step(action=0)  # HTTP_PATH1
 
-        self.assertEqual(len(next_obs), 40)
+        self.assertEqual(len(next_obs), 33)
         self.assertTrue(terminated)
         self.assertFalse(truncated)
         self.assertGreater(reward, 8.0)
@@ -177,8 +177,7 @@ class TestDDQNEnv(unittest.TestCase):
         self.assertEqual(info["action_mask"][:14], [0] * 14)
         self.assertEqual(info["action_mask"][14], 1, "STOP_OR_EXPIRE remains safe when all delivery options offline")
         # Protocol availability features (indices 6–10) all zero
-        self.assertEqual(obs[6], 0.0)
-        self.assertEqual(obs[21], 0.0)
+        self.assertEqual(obs[6:11], [0.0] * 5)
 
     def test_6_multi_attempt_recovery_within_episode(self):
         """Failed first attempt keeps episode open for protocol failover."""
@@ -233,11 +232,11 @@ class TestDDQNEnv(unittest.TestCase):
 
     def test_8_state_dim_and_action_dim(self):
         """Environment exposes correct dimensions for Phase 2b recovery+SDN."""
-        self.assertEqual(self.env.state_dim, 40)
+        self.assertEqual(self.env.state_dim, 33)
         self.assertEqual(self.env.action_dim, 15)
 
     def test_9_multipath10_legacy_compatibility(self):
-        """Legacy 24-feature / 10-action configuration remains supported."""
+        """Legacy base-feature / 10-action configuration remains supported."""
         legacy_env = Objective2DeliveryEnv(
             registry=self.registry,
             offline_dataset=OFFLINE_DATASET,
@@ -245,9 +244,9 @@ class TestDDQNEnv(unittest.TestCase):
             include_sdn_recovery_features=False,
         )
         obs, info = legacy_env.reset(seed=7)
-        self.assertEqual(legacy_env.state_dim, 24)
+        self.assertEqual(legacy_env.state_dim, 17)
         self.assertEqual(legacy_env.action_dim, 10)
-        self.assertEqual(len(obs), 24)
+        self.assertEqual(len(obs), 17)
         self.assertEqual(len(info["action_mask"]), 10)
 
     def test_10_reset_clears_cross_episode_protocol_state(self):

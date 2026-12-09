@@ -2,10 +2,10 @@ import pytest
 from state_encoder import StateEncoder
 
 
-def test_state_encoder_produces_40_features():
+def test_state_encoder_produces_33_features():
     encoder = StateEncoder()
-    assert encoder.num_features == 40
-    assert len(encoder.FEATURE_NAMES) == 40
+    assert encoder.num_features == 33
+    assert len(encoder.FEATURE_NAMES) == 33
 
     sample_state = {
         "message": {
@@ -44,7 +44,7 @@ def test_state_encoder_produces_40_features():
 
     vec = encoder.encode(sample_state, elapsed_ms=100.0)
 
-    assert len(vec) == 40
+    assert len(vec) == 33
     for val in vec:
         assert 0.0 <= val <= 1.0
 
@@ -73,7 +73,7 @@ def test_state_encoder_features_reflect_state():
 
 
 def test_state_encoder_path_rtt_features():
-    """Features 23 & 24 (indices 22, 23) encode per-path RTT correctly."""
+    """Features 16 & 17 (indices 15, 16) encode per-path RTT correctly."""
     encoder = StateEncoder()
 
     state = {
@@ -83,15 +83,15 @@ def test_state_encoder_path_rtt_features():
         }
     }
     vec = encoder.encode(state)
-    assert len(vec) == 40
-    assert abs(vec[22] - 0.5) < 1e-4   # path1_rtt_norm
-    assert abs(vec[23] - 0.25) < 1e-4  # path2_rtt_norm
+    assert len(vec) == 33
+    assert abs(vec[15] - 0.5) < 1e-4   # path1_rtt_norm
+    assert abs(vec[16] - 0.25) < 1e-4  # path2_rtt_norm
 
     # Clamping at 1.0 when RTT > 200 ms
     state_high = {"network": {"path1_rtt_ms": 500.0, "path2_rtt_ms": 0.0}}
     vec_high = encoder.encode(state_high)
-    assert vec_high[22] == 1.0
-    assert vec_high[23] == 0.0
+    assert vec_high[15] == 1.0
+    assert vec_high[16] == 0.0
 
 
 def test_state_encoder_accepts_observe_state_schema():
@@ -121,14 +121,13 @@ def test_state_encoder_accepts_observe_state_schema():
     observed["qos"] = msg["qos"]
 
     vec = StateEncoder().encode(observed, elapsed_ms=100.0)
-    assert len(vec) == 40
+    assert len(vec) == 33
     assert vec[6] == 1.0   # http_avail
     assert vec[7] == 0.0   # mqtt_avail
     assert vec[8] == 1.0   # amqp_avail
-    assert vec[21] == 0.4  # composite health = 2/5
     # path RTT features default gracefully (no path_endpoints provided → None)
-    assert 0.0 <= vec[22] <= 1.0
-    assert 0.0 <= vec[23] <= 1.0
+    assert 0.0 <= vec[15] <= 1.0
+    assert 0.0 <= vec[16] <= 1.0
 
 
 def test_state_encoder_sdn_and_receipt_features_and_ablations():
@@ -165,29 +164,27 @@ def test_state_encoder_sdn_and_receipt_features_and_ablations():
     }
 
     vec = StateEncoder().encode(state, elapsed_ms=400.0)
-    assert len(vec) == 40
-    assert vec[24] == 1.0   # sdn_controller_connected
-    assert vec[25] == 1.0   # sdn_telemetry_fresh
-    assert abs(vec[26] - 0.85) < 1e-4  # path1_sdn_load_norm
-    assert abs(vec[27] - 0.15) < 1e-4  # path2_sdn_load_norm
-    assert abs(vec[28] - 0.05) < 1e-4  # path1_sdn_loss
-    assert vec[30] == 1.0   # active_sdn_path_code (PATH2 -> 1.0)
-    assert abs(vec[31] - 0.5) < 1e-4   # retry_budget_remaining_norm (1/2)
-    assert abs(vec[32] - 0.25) < 1e-4  # time_since_last_attempt_norm (500/2000)
-    assert vec[34] == 1.0   # receipt_broker_or_delayed
-    assert abs(vec[36] - 0.7) < 1e-4   # estimated_processed_prob
-    assert vec[37] == 1.0   # duplicate_risk_active
-    assert abs(vec[38] - 0.4) < 1e-4   # last_option_idx_norm ((3+1)/10)
-    assert vec[39] == 1.0   # deduplication_supported
+    assert len(vec) == 33
+    assert vec[17] == 1.0   # sdn_controller_connected
+    assert vec[18] == 1.0   # sdn_telemetry_fresh
+    assert abs(vec[19] - 0.85) < 1e-4  # path1_sdn_load_norm
+    assert abs(vec[20] - 0.15) < 1e-4  # path2_sdn_load_norm
+    assert abs(vec[21] - 0.05) < 1e-4  # path1_sdn_loss
+    assert vec[23] == 1.0   # active_sdn_path_code (PATH2 -> 1.0)
+    assert abs(vec[24] - 0.5) < 1e-4   # retry_budget_remaining_norm (1/2)
+    assert abs(vec[25] - 0.25) < 1e-4  # time_since_last_attempt_norm (500/2000)
+    assert vec[27] == 1.0   # receipt_broker_or_delayed
+    assert abs(vec[29] - 0.7) < 1e-4   # estimated_processed_prob
+    assert vec[30] == 1.0   # duplicate_risk_active
+    assert abs(vec[31] - 0.4) < 1e-4   # last_option_idx_norm ((3+1)/10)
+    assert vec[32] == 1.0   # deduplication_supported
 
     # RQ2 ablation disables receipt/history/uncertainty features cleanly
     vec_no_receipt = StateEncoder(disable_receipt_features=True).encode(state, elapsed_ms=400.0)
-    assert len(vec_no_receipt) == 40
-    assert vec_no_receipt[14] == 0.0
-    assert vec_no_receipt[15] == 0.0
-    assert vec_no_receipt[31:40] == [0.0] * 9
-    assert vec_no_receipt[24] == 1.0  # SDN features remain active
+    assert len(vec_no_receipt) == 33
+    assert vec_no_receipt[24:33] == [0.0] * 9
+    assert vec_no_receipt[17] == 1.0  # SDN features remain active
 
-    # Legacy 24-feature compatibility switch
-    vec_24 = StateEncoder(include_sdn_recovery_features=False).encode(state, elapsed_ms=400.0)
-    assert len(vec_24) == 24
+    # Legacy base-feature compatibility switch
+    vec_17 = StateEncoder(include_sdn_recovery_features=False).encode(state, elapsed_ms=400.0)
+    assert len(vec_17) == 17
